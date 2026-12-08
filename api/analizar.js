@@ -1,9 +1,9 @@
 // Backend serverless: POST /api/analizar
-// Recibe { imagen (base64), tipoImagen, cultivo, descripcion } y devuelve el diagnóstico en JSON.
+// Recibe { imagen (base64), tipoImagen, cultivo, descripcion } y devuelve el diagnóstico en JSON usando Gemini.
 
 const TIPOS = ["image/jpeg", "image/png", "image/webp"];
 const MAX_BASE64 = 7_000_000; // ~5 MB de imagen
-const MODELO = "claude-sonnet-5-5";
+const MODELO = "gemini-2.5-flash";
 
 const SISTEMA = `Eres un asistente de sanidad vegetal que orienta a productores agrícolas en México.
 Analiza la imagen de una planta u hoja y responde SOLO con un objeto JSON válido, sin texto extra ni markdown, con esta forma:
@@ -27,9 +27,9 @@ function responder(res, status, cuerpo) {
 module.exports = async function handler(req, res) {
   if (req.method !== "POST") return responder(res, 405, { error: "Método no permitido." });
 
-  const clave = process.env.ANTHROPIC_API_KEY;
+  const clave = process.env.GEMINI_API_KEY;
   if (!clave) {
-    console.error("Falta ANTHROPIC_API_KEY");
+    console.error("Falta GEMINI_API_KEY");
     return responder(res, 500, { error: "El servicio no está configurado." });
   }
 
@@ -50,31 +50,30 @@ module.exports = async function handler(req, res) {
   const temporizador = setTimeout(() => controlador.abort(), 25000);
 
   try {
-    const r = await fetch("https://api.anthropic.com/v1/messages", {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${MODELO}:generateContent?key=${encodeURIComponent(clave)}`;
+    const r = await fetch(url, {
       method: "POST",
       signal: controlador.signal,
-      headers: {
-        "content-type": "application/json",
-        "x-api-key": clave,
-        "anthropic-version": "2023-06-01",
-      },
+      headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        model: MODELO,
-        max_tokens: 1000,
-        system: SISTEMA,
-        messages: [{
+        systemInstruction: { parts: [{ text: SISTEMA }] },
+        contents: [{
           role: "user",
-          content: [
-            { type: "image", source: { type: "base64", media_type: tipoImagen, data: imagen } },
-            { type: "text", text: texto },
+          parts: [
+            { inline_data: { mime_type: tipoImagen, data: imagen } },
+            { text: texto },
           ],
         }],
+        generationConfig: {
+          temperature: 0.2,
+          responseMimeType: "application/json",
+        },
       }),
     });
 
     if (r.status === 429) return responder(res, 429, { error: "Hay muchas consultas. Espera un minuto e inténtalo de nuevo." });
-    if (r.status === 401 || r.status === 403) {
-      console.error("Error de autenticación con la API de IA");
+    if (r.status === 400 || r.status === 401 || r.status === 403) {
+      console.error("Error de autenticación con Gemini:", r.status);
       return responder(res, 500, { error: "El servicio no está disponible por ahora." });
     }
     if (!r.ok) {
@@ -83,7 +82,7 @@ module.exports = async function handler(req, res) {
     }
 
     const datos = await r.json();
-    const bruto = (datos.content || []).filter(b => b.type === "text").map(b => b.text).join("");
+    const bruto = datos.candidates?.[0]?.content?.parts?.[0]?.text || "";
     const limpio = bruto.replace(/```json|```/g, "").trim();
 
     let resultado;
