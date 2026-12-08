@@ -1,7 +1,8 @@
-const CANDIDATE_MODELS = [
+const PREFERRED_MODEL_ORDER = [
   "gemini-2.5-flash",
   "gemini-2.5-flash-lite",
-  "gemini-2.0-flash"
+  "gemini-2.0-flash",
+  "gemini-1.5-flash"
 ];
 
 function buildFallbackDiagnosis({ cultivo, descripcion, reason }) {
@@ -19,7 +20,7 @@ function buildFallbackDiagnosis({ cultivo, descripcion, reason }) {
     confianza: "Baja (respaldo)",
     gravedad: "Baja",
     resumen:
-      "Se generó una orientación preliminar de respaldo porque el servicio externo de IA no respondió en este momento." +
+      "Se generó una orientación preliminar de respaldo porque el servicio externo de IA no devolvió una respuesta válida en este momento." +
       detalleExtra,
     sintomas: [
       "Revisar coloración de hojas, bordes secos, manchas o alteraciones en flores y tallos.",
@@ -38,6 +39,11 @@ function buildFallbackDiagnosis({ cultivo, descripcion, reason }) {
     aviso:
       "Resultado de orientación preliminar. No sustituye la revisión de un especialista o ingeniero agrónomo."
   };
+}
+
+function normalizeModelId(name) {
+  if (!name || typeof name !== "string") return "";
+  return name.replace(/^models\//i, "").trim();
 }
 
 function extractJsonObject(rawText) {
@@ -61,8 +67,59 @@ function extractJsonObject(rawText) {
   }
 }
 
+async function listAvailableModels(apiKey) {
+  const url = `[https://generativelanguage.googleapis.com/v1beta/models?key=$](https://generativelanguage.googleapis.com/v1beta/models?key=$){encodeURIComponent(apiKey)}`;
+  const response = await fetch(url, { method: "GET" });
+  const data = await response.json().catch(() => ({}));
+
+  if (!response.ok) {
+    const msg = data?.error?.message || `HTTP ${response.status}`;
+    throw new Error(`ListModels falló (${response.status}): ${msg}`);
+  }
+
+  const models = Array.isArray(data?.models) ? data.models : [];
+  const supported = models
+    .filter((m) => {
+      const methods = Array.isArray(m.supportedGenerationMethods)
+        ? m.supportedGenerationMethods
+        : [];
+      const id = normalizeModelId(m.name).toLowerCase();
+      return (
+        methods.includes("generateContent") &&
+        id.includes("gemini") &&
+        !id.includes("embedding") &&
+        !id.includes("imagen") &&
+        !id.includes("veo")
+      );
+    })
+    .map((m) => normalizeModelId(m.name));
+
+  const ordered = [];
+  for (const preferred of PREFERRED_MODEL_ORDER) {
+    const exactMatch = supported.find((id) => id === preferred);
+    if (exactMatch && !ordered.includes(exactMatch)) {
+      ordered.push(exactMatch);
+    }
+    const prefixMatches = supported.filter(
+      (id) => id.startsWith(preferred) && !ordered.includes(id)
+    );
+    for (const match of prefixMatches) {
+      ordered.push(match);
+    }
+  }
+
+  for (const id of supported) {
+    if (!ordered.includes(id)) {
+      ordered.push(id);
+    }
+  }
+
+  return ordered;
+}
+
 async function callGeminiWithModel(model, apiKey, mimeType, base64Data, prompt) {
-  const url = `[https://generativelanguage.googleapis.com/v1beta/models/$](https://generativelanguage.googleapis.com/v1beta/models/$){model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const cleanModel = normalizeModelId(model);
+  const url = `[https://generativelanguage.googleapis.com/v1beta/models/$](https://generativelanguage.googleapis.com/v1beta/models/$){encodeURIComponent(cleanModel)}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
   const response = await fetch(url, {
     method: "POST",
@@ -122,9 +179,22 @@ export default async function handler(req, res) {
     '{"planta":"string","confianza":"Alta | Media | Baja","gravedad":"Baja | Media | Alta","resumen":"string","sintomas":["string"],"causas_probables":["string"],"recomendaciones":["string"],"aviso":"Esta es una orientación preliminar y no sustituye la visita de un especialista o agrónomo."}'
   ].join("\n");
 
+  let candidateModels = [...PREFERRED_MODEL_ORDER];
   let lastFailureReason = "";
 
-  for (const model of CANDIDATE_MODELS) {
+  try {
+    const discovered = await listAvailableModels(apiKey);
+    if (discovered.length > 0) {
+      candidateModels = discovered;
+    } else {
+      lastFailureReason = "ListModels no devolvió modelos compatibles con generateContent";
+    }
+  } catch (err) {
+    lastFailureReason = err?.message || "Error al consultar modelos disponibles";
+    console.error("Error consultando modelos de Gemini:", lastFailureReason);
+  }
+
+  for (const model of candidateModels) {
     try {
       const result = await callGeminiWithModel(model, apiKey, mimeType, imageBase64, prompt);
 
@@ -159,11 +229,11 @@ export default async function handler(req, res) {
       } else {
         const msg = result.data?.error?.message || `HTTP ${result.status}`;
         lastFailureReason = `${model} (${result.status}): ${msg}`;
-        console.error("Error de Gemini:", lastFailureReason);
+        console.error("Error de la API:", result.status, lastFailureReason);
       }
     } catch (err) {
       lastFailureReason = `${model}: ${err?.message || "Error de red"}`;
-      console.error("Excepción al llamar Gemini:", lastFailureReason);
+      console.error("Error de la API:", lastFailureReason);
     }
   }
 
