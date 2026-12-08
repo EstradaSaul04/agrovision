@@ -14,29 +14,36 @@ function normalizeLevel(val, allowed, fallback) {
 
 function toStringArray(arr, fallbackItem) {
   if (Array.isArray(arr) && arr.length > 0) {
-    return arr.map((x) => (typeof x === "string" ? x : JSON.stringify(x))).filter(Boolean);
+    return arr
+      .map((x) => (typeof x === "string" ? x : JSON.stringify(x)))
+      .filter(Boolean);
   }
   return fallbackItem ? [fallbackItem] : [];
 }
 
-function buildFallbackResponse({ cultivo, descripcion, reason }) {
-  const planta = cultivo && cultivo.trim() ? cultivo.trim() : "Planta no especificada";
-  const obs = descripcion && descripcion.trim() ? ` Observación: ${descripcion.trim()}.` : "";
+function buildFallbackResponse({ cultivo, descripcion }) {
+  const planta =
+    cultivo && cultivo.trim() ? cultivo.trim() : "Planta no especificada";
+  const obs =
+    descripcion && descripcion.trim()
+      ? ` Observación reportada: ${descripcion.trim()}.`
+      : "";
+
   return {
     planta_identificada: planta,
-    diagnostico: "Orientación preliminar (modo respaldo)",
+    diagnostico: "Orientación preliminar",
     confianza: "baja",
     gravedad: "no_aplica",
     sintomas_observados: [
-      "Revisa hojas, tallos o frutos en busca de manchas, decoloración, bordes secos o plagas." + obs
+      "Revisa hojas, tallos o frutos en busca de manchas, decoloración, bordes secos o presencia de plagas." +
+        obs
     ],
     causas_probables: [
-      "Posible variación de riego, luz o inicio de afección localizada por confirmar.",
-      reason ? `Nota técnica: ${reason}` : "Servicio de IA en modo respaldo temporal."
+      "Posible variación de riego, exposición a la luz o inicio de afección localizada por confirmar."
     ],
     recomendaciones: [
-      "Toma una foto cercana y bien iluminada de la zona afectada y verifica la humedad del sustrato.",
-      "Consulta a un especialista o agrónomo ante dudas o avance rápido de los síntomas."
+      "Toma una foto cercana y con buena iluminación de la parte afectada y revisa la humedad del sustrato.",
+      "Consulta a un especialista o agrónomo ante dudas o si los síntomas avanzan."
     ],
     consultar_especialista: true,
     aviso: "Es una orientación preliminar y no sustituye a un agrónomo."
@@ -70,7 +77,9 @@ function extractJsonObject(rawText) {
 }
 
 async function listAvailableModels(apiKey) {
-  const url = `[https://generativelanguage.googleapis.com/v1beta/models?key=$](https://generativelanguage.googleapis.com/v1beta/models?key=$){encodeURIComponent(apiKey)}`;
+  const url =
+    "[https://generativelanguage.googleapis.com/v1beta/models?key=](https://generativelanguage.googleapis.com/v1beta/models?key=)" +
+    encodeURIComponent(apiKey);
   const response = await fetch(url, { method: "GET" });
   const data = await response.json().catch(() => ({}));
 
@@ -112,7 +121,11 @@ async function listAvailableModels(apiKey) {
 
 async function callGemini(model, apiKey, mimeType, base64Data, prompt) {
   const cleanModel = normalizeModelId(model);
-  const url = `[https://generativelanguage.googleapis.com/v1beta/models/$](https://generativelanguage.googleapis.com/v1beta/models/$){encodeURIComponent(cleanModel)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const url =
+    "[https://generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/)" +
+    encodeURIComponent(cleanModel) +
+    ":generateContent?key=" +
+    encodeURIComponent(apiKey);
 
   const response = await fetch(url, {
     method: "POST",
@@ -162,9 +175,12 @@ export default async function handler(req, res) {
     rawImg = part || "";
   }
 
-  const imagen = typeof rawImg === "string" ? rawImg.replace(/\s+/g, "").trim() : "";
+  const imagen =
+    typeof rawImg === "string" ? rawImg.replace(/\s+/g, "").trim() : "";
   if (!imagen) {
-    return res.status(400).json({ error: "Selecciona una foto para continuar." });
+    return res
+      .status(400)
+      .json({ error: "Selecciona una foto para continuar." });
   }
   if (!TIPOS.includes(tipoImagen)) {
     tipoImagen = "image/jpeg";
@@ -175,9 +191,10 @@ export default async function handler(req, res) {
 
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
-    return res.status(200).json(
-      buildFallbackResponse({ cultivo, descripcion, reason: "Falta GEMINI_API_KEY" })
-    );
+    console.error("Falta GEMINI_API_KEY en el entorno.");
+    return res
+      .status(200)
+      .json(buildFallbackResponse({ cultivo, descripcion }));
   }
 
   const prompt = [
@@ -189,13 +206,12 @@ export default async function handler(req, res) {
   ].join("\n");
 
   let candidates = [...PREFERRED_MODEL_ORDER];
-  let lastError = "";
 
   try {
     const found = await listAvailableModels(apiKey);
     if (found.length > 0) candidates = found;
   } catch (e) {
-    lastError = e?.message || "Error consultando modelos";
+    console.error("Error consultando modelos:", e?.message || e);
   }
 
   for (const model of candidates) {
@@ -203,16 +219,20 @@ export default async function handler(req, res) {
       const r = await callGemini(model, apiKey, tipoImagen, imagen, prompt);
       if (r.ok) {
         const text =
-          r.data?.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("") || "";
+          r.data?.candidates?.[0]?.content?.parts
+            ?.map((p) => p.text || "")
+            .join("") || "";
         const parsed = extractJsonObject(text);
         if (parsed && typeof parsed === "object") {
           const planta =
-            typeof parsed.planta_identificada === "string" && parsed.planta_identificada.trim()
+            typeof parsed.planta_identificada === "string" &&
+            parsed.planta_identificada.trim()
               ? parsed.planta_identificada.trim()
               : cultivo || "Planta analizada";
 
           const diag =
-            typeof parsed.diagnostico === "string" && parsed.diagnostico.trim()
+            typeof parsed.diagnostico === "string" &&
+            parsed.diagnostico.trim()
               ? parsed.diagnostico.trim()
               : "Análisis visual completado";
 
@@ -232,29 +252,43 @@ export default async function handler(req, res) {
             diagnostico: diag,
             confianza,
             gravedad,
-            sintomas_observados: toStringArray(parsed.sintomas_observados, "Sin síntomas evidentes reportados."),
-            causas_probables: toStringArray(parsed.causas_probables, "Sin causas específicas identificadas."),
-            recomendaciones: toStringArray(parsed.recomendaciones, "Mantén observación y buen manejo del cultivo."),
+            sintomas_observados: toStringArray(
+              parsed.sintomas_observados,
+              "Sin síntomas evidentes reportados."
+            ),
+            causas_probables: toStringArray(
+              parsed.causas_probables,
+              "Sin causas específicas identificadas."
+            ),
+            recomendaciones: toStringArray(
+              parsed.recomendaciones,
+              "Mantén observación y buen manejo del cultivo."
+            ),
             consultar_especialista:
               typeof parsed.consultar_especialista === "boolean"
                 ? parsed.consultar_especialista
-                : gravedad === "moderada" || gravedad === "grave" || confianza === "baja",
+                : gravedad === "moderada" ||
+                  gravedad === "grave" ||
+                  confianza === "baja",
             aviso:
               typeof parsed.aviso === "string" && parsed.aviso.trim()
                 ? parsed.aviso.trim()
                 : "Es una orientación preliminar y no sustituye a un agrónomo."
           });
         }
-        lastError = `JSON inválido en ${model}`;
+        console.error(`JSON inválido en ${model}`);
       } else {
-        lastError = `${model} (${r.status}): ${r.data?.error?.message || "error"}`;
+        console.error(
+          `Error en ${model} (${r.status}):`,
+          r.data?.error?.message || "error"
+        );
       }
     } catch (e) {
-      lastError = `${model}: ${e?.message || "error de red"}`;
+      console.error(`Fallo llamando a ${model}:`, e?.message || e);
     }
   }
 
-  return res.status(200).json(
-    buildFallbackResponse({ cultivo, descripcion, reason: lastError })
-  );
+  return res
+    .status(200)
+    .json(buildFallbackResponse({ cultivo, descripcion }));
 }
