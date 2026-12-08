@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AgroVisión IA</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;800&family=Source+Sans+3:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--fondo:#EEF3EC;--tinta:#1B2A20;--hoja:#2C6B3F;--hoja-osc:#1F4D2D;--suave:#DCE6D8;--linea:#B9C9B4;--blanco:#fff;--alerta:#9A5B00;--error:#A8231B;--ok:#1F6B3A}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{font-family:"Source Sans 3",system-ui,sans-serif;background:var(--fondo);color:var(--tinta);line-height:1.5;font-size:1.05rem}
+h1,h2,h3{font-family:"Bricolage Grotesque",system-ui,sans-serif;line-height:1.1;margin:0 0 .6rem}
+header{display:flex;align-items:center;justify-content:space-between;padding:.8rem 1rem;background:var(--hoja-osc);color:#fff}
+header b{font-family:"Bricolage Grotesque",sans-serif;font-size:1.2rem}
+header button{background:none;border:1px solid #ffffff66;color:#fff;border-radius:8px;padding:.4rem .8rem;font:inherit}
+main{max-width:720px;margin:0 auto;padding:1.2rem 1rem 3rem}
+.vista{display:none}.vista.activa{display:block}
+h1{font-size:clamp(2rem,8vw,3.2rem);font-weight:800}
+h2{font-size:1.8rem;font-weight:800}
+.btn{display:block;width:100%;padding:1rem;border:0;border-radius:12px;font:600 1.1rem "Source Sans 3",sans-serif;cursor:pointer;margin:.6rem 0;background:var(--hoja);color:#fff}
+.btn.sec{background:transparent;color:var(--hoja-osc);border:2px solid var(--hoja)}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+:focus-visible{outline:3px solid #E0A100;outline-offset:2px}
+.pasos{list-style:none;padding:0;margin:1rem 0}
+.pasos li{background:var(--blanco);border-left:6px solid var(--hoja);border-radius:8px;padding:.8rem 1rem;margin:.6rem 0}
+.aviso{background:#FFF4DC;border:1px solid #E5C57A;color:#5A3B00;border-radius:8px;padding:.8rem 1rem;margin:1rem 0}
+#zona{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.4rem;min-height:170px;border:2px dashed var(--hoja);border-radius:14px;background:var(--blanco);text-align:center;padding:1rem;cursor:pointer}
+#zona img{max-width:100%;max-height:260px;border-radius:10px}
+label{display:block;font-weight:600;margin:1rem 0 .3rem}
+select,input[type=text],textarea{width:100%;padding:.8rem;border:1px solid var(--linea);border-radius:10px;font:inherit;background:var(--blanco)}
+.chk{display:flex;gap:.6rem;align-items:flex-start;margin:1rem 0}
+.chk input{width:1.3rem;height:1.3rem;margin-top:.2rem}
+.msg{padding:.8rem 1rem;border-radius:8px;margin:.8rem 0;font-weight:600}
+.msg.ok{background:#E1F2E5;color:var(--ok)}
+.msg.error{background:#FBE5E3;color:var(--error)}
+.msg:empty{display:none}
+.cargando{text-align:center;padding:3rem 1rem}
+.giro{width:48px;height:48px;border:5px solid var(--suave);border-top-color:var(--hoja);border-radius:50%;margin:0 auto 1rem;animation:g 1s linear infinite}
+@keyframes g{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.giro{animation:none}}
+.tarjeta{background:var(--blanco);border-radius:12px;padding:1rem;margin:.8rem 0;border:1px solid var(--linea)}
+.tarjeta h3{font-size:1.1rem}
+.tarjeta ul{margin:.2rem 0;padding-left:1.2rem}
+.etiquetas{display:flex;flex-wrap:wrap;gap:.5rem;margin:.6rem 0}
+.etq{background:var(--suave);border-radius:999px;padding:.25rem .8rem;font-weight:600;font-size:.95rem}
+.etq.grave{background:#F7D4D0;color:var(--error)}.etq.moderada{background:#FBE7C0;color:var(--alerta)}
+#miniatura{max-width:100%;max-height:200px;border-radius:10px;display:block;margin-bottom:.6rem}
+.fila{display:flex;gap:.6rem}.fila .btn{flex:1}
+@media (min-width:760px){main{padding-top:2rem}}
+</style>
+</head>
+<body>
+<header><b>AgroVisión IA</b><button data-ir="como" type="button">Cómo funciona</button></header>
+<main>
+
+<!-- 1. INICIO -->
+<section id="inicio" class="vista activa">
+  <h1>Detecta enfermedades en tus cultivos con una foto</h1>
+  <p>Toma una foto de la hoja afectada y recibe en segundos una orientación clara: qué podría tener tu planta y qué hacer ahora.</p>
+  <button class="btn" data-ir="analizar" type="button">Analizar mi planta</button>
+  <button class="btn sec" data-ir="como" type="button">Ver cómo funciona</button>
+  <div class="aviso">Es una orientación preliminar. No sustituye la visita de un agrónomo.</div>
+</section>
+
+<!-- 2. CÓMO FUNCIONA -->
+<section id="como" class="vista">
+  <h2>Cómo funciona</h2>
+  <ol class="pasos">
+    <li><b>Toma una foto</b> de la hoja o fruto afectado, de cerca y con buena luz.</li>
+    <li><b>Indica el cultivo</b> y describe lo que ves (opcional).</li>
+    <li><b>La IA analiza la imagen</b> y busca síntomas de enfermedades o plagas.</li>
+    <li><b>Recibe el resultado</b> con causas probables, nivel de confianza y recomendaciones.</li>
+  </ol>
+  <div class="aviso">Tu foto se envía a un servicio de inteligencia artificial para analizarla y no se guarda en nuestro servidor.</div>
+  <button class="btn" data-ir="analizar" type="button">Empezar</button>
+  <button class="btn sec" data-ir="inicio" type="button">Volver al inicio</button>
+</section>
+
+<!-- 3. ANALIZADOR (módulo principal + entrada de datos) -->
+<section id="analizar" class="vista">
+  <h2>Analizar planta</h2>
+  <input id="archivo" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" hidden>
+  <div id="zona" role="button" tabindex="0" aria-label="Tomar o subir una foto">
+    <strong>Toca para tomar o subir una foto</strong>
+    <span>JPG, PNG o WebP, máximo 5 MB</span>
+  </div>
+  <div id="mensaje" role="status" aria-live="polite" class="msg"></div>
+
+  <label for="cultivo">Cultivo (opcional)</label>
+  <select id="cultivo">
+    <option value="">No sé / otro</option>
+    <option>Maíz</option><option>Jitomate</option><option>Chile</option><option>Frijol</option>
+    <option>Papa</option><option>Calabacita</option><option>Aguacate</option><option>Fresa</option>
+  </select>
+
+  <label for="descripcion">Describe lo que ves (opcional)</label>
+  <textarea id="descripcion" rows="3" maxlength="300" placeholder="Ej. Manchas café desde hace 3 días"></textarea>
+
+  <div class="chk">
+    <input type="checkbox" id="acepto">
+    <label for="acepto" style="margin:0;font-weight:400">Entiendo que el resultado es una orientación y no sustituye a un especialista.</label>
+  </div>
+
+  <button class="btn" id="analizarBtn" type="button">Analizar ahora</button>
+  <button class="btn sec" data-ir="inicio" type="button">Volver al inicio</button>
+</section>
+
+<!-- 4. CARGANDO -->
+<section id="cargando" class="vista">
+  <div class="cargando"><div class="giro"></div><h2>Analizando…</h2><p>Esto puede tardar unos segundos. No cierres la página.</p></div>
+</section>
+
+<!-- 5. RESULTADOS -->
+<section id="resultado" class="vista">
+  <div class="msg ok">Análisis completado</div>
+  <img id="miniatura" alt="Foto analizada">
+  <h2 id="rDiagnostico"></h2>
+  <p id="rPlanta"></p>
+  <div class="etiquetas" id="rEtiquetas"></div>
+  <div class="tarjeta"><h3>Síntomas observados</h3><ul id="rSintomas"></ul></div>
+  <div class="tarjeta"><h3>Causas probables</h3><ul id="rCausas"></ul></div>
+  <div class="tarjeta"><h3>Qué hacer ahora</h3><ul id="rRecs"></ul></div>
+  <div class="aviso" id="rAviso"></div>
+  <div class="fila">
+    <button class="btn" id="nuevoBtn" type="button">Nuevo análisis</button>
+    <button class="btn sec" id="copiarBtn" type="button">Copiar resultado</button>
+  </div>
+  <div id="mensaje2" role="status" aria-live="polite" class="msg"></div>
+</section>
+
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const MAX_BYTES = 5 * 1024 * 1024;
+const TIPOS = ["image/jpeg", "image/png", "image/webp"];
+let imagenBase64 = null, tipoImagen = null, ultimoTexto = "";
+
+function ir(id){
+  document.querySelectorAll(".vista").forEach(v => v.classList.toggle("activa", v.id === id));
+  window.scrollTo({top:0});
+}
+document.querySelectorAll("[data-ir]").forEach(b => b.addEventListener("click", () => ir(b.dataset.ir)));
+
+function mostrar(texto, tipo){
+  const m = $("mensaje"); m.textContent = texto; m.className = "msg " + tipo;
+}
+
+// Selección de foto
+$("zona").addEventListener("click", () => $("archivo").click());
+$("zona").addEventListener("keydown", e => { if(e.key === "Enter" || e.key === " "){ e.preventDefault(); $("archivo").click(); } });
+
+$("archivo").addEventListener("change", async e => {
+  const f = e.target.files[0];
+  if(!f) return;
+  if(!TIPOS.includes(f.type)){ mostrar("Usa una imagen JPG, PNG o WebP.", "error"); return; }
+  if(f.size > MAX_BYTES){ mostrar("La imagen es muy grande. Intenta con otra de menos de 5 MB.", "error"); return; }
+  try{
+    const r = await comprimir(f);
+    imagenBase64 = r.base64; tipoImagen = "image/jpeg";
+    $("zona").innerHTML = "";
+    const img = document.createElement("img"); img.src = r.url; img.alt = "Vista previa de la foto";
+    $("zona").appendChild(img);
+    $("miniatura").src = r.url;
+    mostrar("Foto cargada. Toca la imagen para cambiarla.", "ok");
+  }catch{
+    mostrar("No pudimos leer la imagen. Prueba con otra foto.", "error");
+  }
+});
+
+// Reduce la imagen a máx. 1280 px para enviar menos datos
+function comprimir(archivo){
+  return new Promise((res, rej) => {
+    const url = URL.createObjectURL(archivo);
+    const img = new Image();
+    img.onload = () => {
+      const escala = Math.min(1, 1280 / Math.max(img.width, img.height));
+      const c = document.createElement("canvas");
+      c.width = Math.round(img.width * escala); c.height = Math.round(img.height * escala);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      const data = c.toDataURL("image/jpeg", 0.85);
+      URL.revokeObjectURL(url);
+      res({ url: data, base64: data.split(",")[1] });
+    };
+    img.onerror = rej;
+    img.src = url;
+  });
+}
+
+// Enviar al backend
+$("analizarBtn").addEventListener("click", async () => {
+  if(!imagenBase64){ mostrar("Selecciona una foto para continuar.", "error"); return; }
+  if(!$("acepto").checked){ mostrar("Acepta el aviso de uso para continuar.", "error"); return; }
+  if(!navigator.onLine){ mostrar("Sin conexión. Revisa tu internet e inténtalo de nuevo.", "error"); return; }
+  ir("cargando");
+  try{
+    const resp = await fetch("/api/analizar", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        imagen: imagenBase64, tipoImagen,
+        cultivo: $("cultivo").value, descripcion: $("descripcion").value.trim()
+      })
+    });
+    const datos = await resp.json().catch(() => ({}));
+    if(!resp.ok) throw new Error(datos.error || "No se pudo completar el análisis.");
+    pintar(datos);
+    ir("resultado");
+  }catch(err){
+    ir("analizar");
+    const sinRed = err instanceof TypeError;
+    mostrar(sinRed ? "Sin conexión. Revisa tu internet e inténtalo de nuevo." : err.message, "error");
+  }
+});
+
+function llenarLista(id, items){
+  const ul = $(id); ul.innerHTML = "";
+  (items && items.length ? items : ["Sin información."]).forEach(t => {
+    const li = document.createElement("li"); li.textContent = t; ul.appendChild(li);
+  });
+}
+
+function pintar(d){
+  $("rDiagnostico").textContent = d.diagnostico;
+  $("rPlanta").textContent = "Planta: " + (d.planta_identificada || "No identificada");
+  const et = $("rEtiquetas"); et.innerHTML = "";
+  [["Confianza: " + d.confianza, ""], ["Gravedad: " + String(d.gravedad || "").replace("_", " "), d.gravedad]].forEach(([t, c]) => {
+    const s = document.createElement("span"); s.className = "etq " + (c || ""); s.textContent = t; et.appendChild(s);
+  });
+  llenarLista("rSintomas", d.sintomas_observados);
+  llenarLista("rCausas", d.causas_probables);
+  llenarLista("rRecs", d.recomendaciones);
+  $("rAviso").textContent = (d.consultar_especialista ? "Te recomendamos consultar a un especialista. " : "") + (d.aviso || "");
+  ultimoTexto = [
+    "Diagnóstico: " + d.diagnostico, "Planta: " + d.planta_identificada,
+    "Confianza: " + d.confianza + " | Gravedad: " + d.gravedad,
+    "Síntomas: " + (d.sintomas_observados || []).join("; "),
+    "Causas: " + (d.causas_probables || []).join("; "),
+    "Recomendaciones: " + (d.recomendaciones || []).join("; ")
+  ].join("\n");
+}
+
+$("nuevoBtn").addEventListener("click", () => {
+  imagenBase64 = null; $("archivo").value = ""; $("descripcion").value = ""; $("acepto").checked = false;
+  $("zona").innerHTML = "<strong>Toca para tomar o subir una foto</strong><span>JPG, PNG o WebP, máximo 5 MB</span>";
+  mostrar("", "");
+  ir("analizar");
+});
+
+$("copiarBtn").addEventListener("click", async () => {
+  const m = $("mensaje2");
+  try{ await navigator.clipboard.writeText(ultimoTexto); m.textContent = "Resultado copiado."; m.className = "msg ok"; }
+  catch{ m.textContent = "No se pudo copiar. Selecciona el texto manualmente."; m.className = "msg error"; }
+});
+</script>
+</body>
+</html>
