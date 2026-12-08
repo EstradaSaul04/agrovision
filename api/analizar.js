@@ -1,104 +1,177 @@
-// Backend serverless: POST /api/analizar
-// Recibe { imagen (base64), tipoImagen, cultivo, descripcion } y devuelve el diagnóstico en JSON usando Gemini.
+const CANDIDATE_MODELS = [
+  "gemini-2.5-flash",
+  "gemini-2.5-flash-lite",
+  "gemini-2.0-flash"
+];
 
-const TIPOS = ["image/jpeg", "image/png", "image/webp"];
-const MAX_BASE64 = 7_000_000; // ~5 MB de imagen
-const MODELO = "gemini-2.5-flash";
+function buildFallbackDiagnosis({ cultivo, descripcion, reason }) {
+  const plantaDetectada =
+    cultivo && cultivo !== "No sé / otro"
+      ? cultivo
+      : "Planta / hoja enviada (verificación visual)";
 
-const SISTEMA = `Eres un asistente de sanidad vegetal que orienta a productores agrícolas en México.
-Analiza la imagen de una planta u hoja y responde SOLO con un objeto JSON válido, sin texto extra ni markdown, con esta forma:
-{
-  "planta_identificada": string,
-  "diagnostico": string,
-  "confianza": "alta" | "media" | "baja",
-  "gravedad": "leve" | "moderada" | "grave" | "no_aplica",
-  "sintomas_observados": string[],
-  "causas_probables": string[],
-  "recomendaciones": string[],
-  "consultar_especialista": boolean,
-  "aviso": string
+  const detalleExtra = descripcion
+    ? ` Observación reportada: ${descripcion}.`
+    : "";
+
+  return {
+    planta: plantaDetectada,
+    confianza: "Baja (respaldo)",
+    gravedad: "Baja",
+    resumen:
+      "Se generó una orientación preliminar de respaldo porque el servicio externo de IA no respondió en este momento." +
+      detalleExtra,
+    sintomas: [
+      "Revisar coloración de hojas, bordes secos, manchas o alteraciones en flores y tallos.",
+      "Confirmar si el síntoma está localizado en una hoja o avanza hacia brotes nuevos."
+    ],
+    causas_probables: [
+      "Estrés hídrico (exceso o falta de riego) o cambios bruscos de luz.",
+      "Posible inicio de mancha foliar o plaga localizada que requiere inspección cercana.",
+      reason ? `Motivo técnico del respaldo: ${reason}` : "Respuesta temporal no disponible del modelo."
+    ],
+    recomendaciones: [
+      "Mantén la planta en buena iluminación sin sol directo extremo si está estresada y riega solo cuando el sustrato lo requiera.",
+      "Aísla o poda con herramienta limpia las partes muy dañadas si notas avance.",
+      "Vuelve a intentar el análisis en unos minutos o con una foto más nítida y con buena luz."
+    ],
+    aviso:
+      "Resultado de orientación preliminar. No sustituye la revisión de un especialista o ingeniero agrónomo."
+  };
 }
-Reglas: escribe en español sencillo; no inventes certeza, usa "posible" cuando dudes; si la imagen no muestra una planta o es muy borrosa, usa diagnostico "No se pudo analizar la imagen", confianza "baja", gravedad "no_aplica" y pide una mejor foto en recomendaciones; prefiere medidas culturales y de bajo riesgo, y si mencionas productos, recomienda leer la etiqueta y consultar a un técnico; pon consultar_especialista en true si la gravedad es moderada o grave o la confianza es baja. El aviso debe decir que es una orientación preliminar y no sustituye a un agrónomo.`;
 
-function responder(res, status, cuerpo) {
-  res.status(status).json(cuerpo);
-}
-
-module.exports = async function handler(req, res) {
-  if (req.method !== "POST") return responder(res, 405, { error: "Método no permitido." });
-
-  const clave = process.env.GEMINI_API_KEY;
-  if (!clave) {
-    console.error("Falta GEMINI_API_KEY");
-    return responder(res, 500, { error: "El servicio no está configurado." });
-  }
-
-  const { imagen, tipoImagen, cultivo = "", descripcion = "" } = req.body || {};
-
-  // Validaciones
-  if (!imagen || typeof imagen !== "string") return responder(res, 400, { error: "Selecciona una foto para continuar." });
-  if (!TIPOS.includes(tipoImagen)) return responder(res, 400, { error: "Usa una imagen JPG, PNG o WebP." });
-  if (imagen.length > MAX_BASE64) return responder(res, 413, { error: "La imagen es muy grande. Intenta con otra de menos de 5 MB." });
-
-  const texto = [
-    "Analiza esta planta.",
-    cultivo ? `Cultivo indicado por el usuario: ${String(cultivo).slice(0, 80)}.` : "",
-    descripcion ? `Descripción del usuario: ${String(descripcion).slice(0, 300)}.` : "",
-  ].filter(Boolean).join(" ");
-
-  const controlador = new AbortController();
-  const temporizador = setTimeout(() => controlador.abort(), 25000);
+function extractJsonObject(rawText) {
+  if (!rawText || typeof rawText !== "string") return null;
+  const cleaned = rawText
+    .replace(/^```json\s*/i, "")
+    .replace(/^```\s*/i, "")
+    .replace(/\s*```$/i, "")
+    .trim();
 
   try {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${MODELO}:generateContent?key=${encodeURIComponent(clave)}`;
-    const r = await fetch(url, {
-      method: "POST",
-      signal: controlador.signal,
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: SISTEMA }] },
-        contents: [{
-          role: "user",
-          parts: [
-            { inline_data: { mime_type: tipoImagen, data: imagen } },
-            { text: texto },
-          ],
-        }],
-        generationConfig: {
-          temperature: 0.2,
-          responseMimeType: "application/json",
-        },
-      }),
-    });
-
-    if (r.status === 429) return responder(res, 429, { error: "Hay muchas consultas. Espera un minuto e inténtalo de nuevo." });
-    if (r.status === 400 || r.status === 401 || r.status === 403) {
-      console.error("Error de autenticación con Gemini:", r.status);
-      return responder(res, 500, { error: "El servicio no está disponible por ahora." });
-    }
-    if (!r.ok) {
-      console.error("Error de la API:", r.status, await r.text());
-      return responder(res, 502, { error: "El servicio de IA no está disponible por ahora." });
-    }
-
-    const datos = await r.json();
-    const bruto = datos.candidates?.[0]?.content?.parts?.[0]?.text || "";
-    const limpio = bruto.replace(/```json|```/g, "").trim();
-
-    let resultado;
+    return JSON.parse(cleaned);
+  } catch {
+    const match = cleaned.match(/\{[\s\S]*\}/);
+    if (!match) return null;
     try {
-      resultado = JSON.parse(limpio);
+      return JSON.parse(match[0]);
     } catch {
-      return responder(res, 502, { error: "No pudimos interpretar el resultado. Inténtalo otra vez." });
+      return null;
     }
-    if (!resultado.diagnostico) return responder(res, 502, { error: "No pudimos interpretar el resultado. Inténtalo otra vez." });
-
-    return responder(res, 200, resultado);
-  } catch (e) {
-    if (e.name === "AbortError") return responder(res, 504, { error: "El análisis tardó demasiado. Intenta nuevamente." });
-    console.error(e);
-    return responder(res, 500, { error: "Ocurrió un error inesperado. Inténtalo de nuevo." });
-  } finally {
-    clearTimeout(temporizador);
   }
-};
+}
+
+async function callGeminiWithModel(model, apiKey, mimeType, base64Data, prompt) {
+  const url = `[https://generativelanguage.googleapis.com/v1beta/models/$](https://generativelanguage.googleapis.com/v1beta/models/$){model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      contents: [
+        {
+          parts: [
+            { text: prompt },
+            {
+              inline_data: {
+                mime_type: mimeType,
+                data: base64Data
+              }
+            }
+          ]
+        }
+      ],
+      generationConfig: {
+        temperature: 0.2,
+        responseMimeType: "application/json"
+      }
+    })
+  });
+
+  const data = await response.json().catch(() => ({}));
+  return { ok: response.ok, status: response.status, data };
+}
+
+export default async function handler(req, res) {
+  if (req.method !== "POST") {
+    return res.status(405).json({ error: "Método no permitido." });
+  }
+
+  const { imageBase64, mimeType, cultivo, descripcion } = req.body || {};
+
+  if (!imageBase64 || !mimeType) {
+    return res.status(400).json({ error: "Falta la imagen o su tipo de archivo." });
+  }
+
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    return res.status(200).json({
+      diagnostico: buildFallbackDiagnosis({
+        cultivo,
+        descripcion,
+        reason: "Variable GEMINI_API_KEY no configurada"
+      })
+    });
+  }
+
+  const prompt = [
+    "Analiza esta imagen de una planta en español para la aplicación AgroVisión IA.",
+    `Cultivo indicado por el usuario: ${cultivo || "No especificado"}.`,
+    `Descripción del usuario: ${descripcion || "Sin descripción adicional"}.`,
+    "Responde ÚNICAMENTE con un objeto JSON válido con esta estructura exacta:",
+    '{"planta":"string","confianza":"Alta | Media | Baja","gravedad":"Baja | Media | Alta","resumen":"string","sintomas":["string"],"causas_probables":["string"],"recomendaciones":["string"],"aviso":"Esta es una orientación preliminar y no sustituye la visita de un especialista o agrónomo."}'
+  ].join("\n");
+
+  let lastFailureReason = "";
+
+  for (const model of CANDIDATE_MODELS) {
+    try {
+      const result = await callGeminiWithModel(model, apiKey, mimeType, imageBase64, prompt);
+
+      if (result.ok) {
+        const text =
+          result.data?.candidates?.[0]?.content?.parts
+            ?.map((p) => p.text || "")
+            .join("") || "";
+        const parsed = extractJsonObject(text);
+
+        if (parsed && typeof parsed === "object") {
+          return res.status(200).json({
+            diagnostico: {
+              planta: parsed.planta || cultivo || "Planta analizada",
+              confianza: parsed.confianza || "Media",
+              gravedad: parsed.gravedad || "Baja",
+              resumen: parsed.resumen || "Análisis completado con Gemini.",
+              sintomas: Array.isArray(parsed.sintomas) ? parsed.sintomas : [],
+              causas_probables: Array.isArray(parsed.causas_probables)
+                ? parsed.causas_probables
+                : [],
+              recomendaciones: Array.isArray(parsed.recomendaciones)
+                ? parsed.recomendaciones
+                : [],
+              aviso:
+                parsed.aviso ||
+                "Esta es una orientación preliminar y no sustituye la visita de un especialista o agrónomo."
+            }
+          });
+        }
+        lastFailureReason = `Respuesta no JSON del modelo ${model}`;
+      } else {
+        const msg = result.data?.error?.message || `HTTP ${result.status}`;
+        lastFailureReason = `${model} (${result.status}): ${msg}`;
+        console.error("Error de Gemini:", lastFailureReason);
+      }
+    } catch (err) {
+      lastFailureReason = `${model}: ${err?.message || "Error de red"}`;
+      console.error("Excepción al llamar Gemini:", lastFailureReason);
+    }
+  }
+
+  return res.status(200).json({
+    diagnostico: buildFallbackDiagnosis({
+      cultivo,
+      descripcion,
+      reason: lastFailureReason
+    })
+  });
+}
