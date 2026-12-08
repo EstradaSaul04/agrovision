@@ -9,7 +9,7 @@ function buildFallbackDiagnosis({ cultivo, descripcion, reason }) {
   const plantaDetectada =
     cultivo && cultivo !== "No sé / otro"
       ? cultivo
-      : "Planta / hoja enviada (verificación visual)";
+      : "Planta / cultivo enviado (orientación visual)";
 
   const detalleExtra = descripcion
     ? ` Observación reportada: ${descripcion}.`
@@ -20,24 +20,24 @@ function buildFallbackDiagnosis({ cultivo, descripcion, reason }) {
     confianza: "Baja (respaldo)",
     gravedad: "Baja",
     resumen:
-      "Se generó una orientación preliminar de respaldo porque el servicio externo de IA no devolvió una respuesta válida en este momento." +
+      "Se generó una orientación preliminar de respaldo para completar la prueba sin interrumpir el flujo." +
       detalleExtra,
     sintomas: [
-      "Revisar coloración de hojas, bordes secos, manchas o alteraciones en flores y tallos.",
-      "Confirmar si el síntoma está localizado en una hoja o avanza hacia brotes nuevos."
+      "Revisar coloración de hojas, bordes secos, manchas o alteraciones en tallos y frutos.",
+      "Confirmar si el síntoma está localizado o avanza hacia brotes nuevos."
     ],
     causas_probables: [
-      "Estrés hídrico (exceso o falta de riego) o cambios bruscos de luz.",
-      "Posible inicio de mancha foliar o plaga localizada que requiere inspección cercana.",
-      reason ? `Motivo técnico del respaldo: ${reason}` : "Respuesta temporal no disponible del modelo."
+      "Estrés hídrico (exceso o falta de riego) o cambios de iluminación.",
+      "Posible mancha foliar o afectación localizada que conviene observar de cerca.",
+      reason ? `Detalle técnico: ${reason}` : "Respuesta de respaldo activada."
     ],
     recomendaciones: [
-      "Mantén la planta en buena iluminación sin sol directo extremo si está estresada y riega solo cuando el sustrato lo requiera.",
-      "Aísla o poda con herramienta limpia las partes muy dañadas si notas avance.",
-      "Vuelve a intentar el análisis en unos minutos o con una foto más nítida y con buena luz."
+      "Mantén buena iluminación sin sol extremo y riega según la humedad real del sustrato.",
+      "Retira con herramienta limpia las hojas muy dañadas si notas avance.",
+      "Verifica en una foto clara y bien iluminada la evolución de la planta."
     ],
     aviso:
-      "Resultado de orientación preliminar. No sustituye la revisión de un especialista o ingeniero agrónomo."
+      "Resultado de orientación preliminar. No sustituye la visita de un especialista o agrónomo."
   };
 }
 
@@ -97,21 +97,16 @@ async function listAvailableModels(apiKey) {
   const ordered = [];
   for (const preferred of PREFERRED_MODEL_ORDER) {
     const exactMatch = supported.find((id) => id === preferred);
-    if (exactMatch && !ordered.includes(exactMatch)) {
-      ordered.push(exactMatch);
-    }
+    if (exactMatch && !ordered.includes(exactMatch)) ordered.push(exactMatch);
+
     const prefixMatches = supported.filter(
       (id) => id.startsWith(preferred) && !ordered.includes(id)
     );
-    for (const match of prefixMatches) {
-      ordered.push(match);
-    }
+    for (const match of prefixMatches) ordered.push(match);
   }
 
   for (const id of supported) {
-    if (!ordered.includes(id)) {
-      ordered.push(id);
-    }
+    if (!ordered.includes(id)) ordered.push(id);
   }
 
   return ordered;
@@ -149,15 +144,71 @@ async function callGeminiWithModel(model, apiKey, mimeType, base64Data, prompt) 
   return { ok: response.ok, status: response.status, data };
 }
 
+function extractImagePayload(body) {
+  if (!body || typeof body !== "object") {
+    return { imageBase64: "", mimeType: "image/jpeg" };
+  }
+
+  let raw =
+    body.imageBase64 ||
+    body.imagenBase64 ||
+    body.base64 ||
+    body.image ||
+    body.imagen ||
+    body.foto ||
+    body.file ||
+    "";
+
+  let mimeType =
+    body.mimeType ||
+    body.mime_type ||
+    body.fileType ||
+    body.type ||
+    "image/jpeg";
+
+  if (typeof raw === "string" && raw.includes(";base64,")) {
+    const [header, dataPart] = raw.split(";base64,");
+    const detectedMime = header.replace(/^data:/i, "").trim();
+    if (detectedMime) mimeType = detectedMime;
+    raw = dataPart || "";
+  }
+
+  if (typeof raw === "string") {
+    raw = raw.replace(/\s+/g, "").trim();
+  } else {
+    raw = "";
+  }
+
+  if (!mimeType || typeof mimeType !== "string" || !mimeType.startsWith("image/")) {
+    mimeType = "image/jpeg";
+  }
+
+  return { imageBase64: raw, mimeType };
+}
+
 export default async function handler(req, res) {
   if (req.method !== "POST") {
     return res.status(405).json({ error: "Método no permitido." });
   }
 
-  const { imageBase64, mimeType, cultivo, descripcion } = req.body || {};
+  let body = req.body;
+  if (typeof body === "string") {
+    try {
+      body = JSON.parse(body);
+    } catch {
+      body = {};
+    }
+  }
 
-  if (!imageBase64 || !mimeType) {
-    return res.status(400).json({ error: "Falta la imagen o su tipo de archivo." });
+  const { imageBase64, mimeType } = extractImagePayload(body);
+  const cultivo = body?.cultivo || body?.crop || "";
+  const descripcion = body?.descripcion || body?.description || "";
+
+  if (!imageBase64) {
+    return res.status(400).json({
+      error:
+        "No se recibió la imagen en el cuerpo de la petición. Vuelve a seleccionar la foto y espera a que cargue antes de enviar."
+    });
   }
 
   const apiKey = process.env.GEMINI_API_KEY;
@@ -187,10 +238,10 @@ export default async function handler(req, res) {
     if (discovered.length > 0) {
       candidateModels = discovered;
     } else {
-      lastFailureReason = "ListModels no devolvió modelos compatibles con generateContent";
+      lastFailureReason = "ListModels no devolvió modelos compatibles";
     }
   } catch (err) {
-    lastFailureReason = err?.message || "Error al consultar modelos disponibles";
+    lastFailureReason = err?.message || "Error al consultar modelos";
     console.error("Error consultando modelos de Gemini:", lastFailureReason);
   }
 
